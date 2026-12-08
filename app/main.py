@@ -128,7 +128,6 @@ def init_db():
     );
     """)
 
-    # Populare tabele de baza
     if cur.execute("SELECT COUNT(*) FROM SECTOARE").fetchone()[0] == 0:
         cur.executescript("""
         INSERT INTO SECTOARE (nume_sector, descriere) VALUES ('Tehnologie', 'IT, Software, Semi-conductori si Hardware');
@@ -155,7 +154,6 @@ def init_db():
         INSERT INTO ORDINE (id_portofoliu, id_activ, tip_ordin, cantitate_solicitata, pret_limita, status) VALUES (2, 3, 'BUY', 15, 420.00, 'PLASAT');
         """)
 
-    # Populare tabele extinse (daca au lipsit anterior)
     if cur.execute("SELECT COUNT(*) FROM COTATII_ZILNICE").fetchone()[0] == 0:
         cur.executescript("""
         INSERT INTO COTATII_ZILNICE (id_activ, data_cotatie, pret_deschidere, pret_inchidere, pret_maxim, pret_minim, volum) VALUES (1, '2026-03-01', 178.00, 180.50, 181.20, 177.50, 48000000);
@@ -220,7 +218,7 @@ def executa_ordin(conn, id_ordin, pret_piata=None):
             cur.execute("UPDATE POZITII SET cantitate_totala = ?, pret_mediu_achizitie = ? WHERE id_pozitie = ?", (cant_noua, pmp_nou, id_poz))
         else:
             cur.execute("INSERT INTO POZITII (id_portofoliu, id_activ, cantitate_totala, pret_mediu_achizitie) VALUES (?, ?, ?, ?)", (id_port, id_act, cant, pret_exec))
-    else:  # SELL
+    else:
         if not poz or poz[1] < cant:
             detinut = poz[1] if poz else 0
             return False, f"Cantitate insuficientă în portofoliu! Deținut: {detinut}, Solicitat: {cant}"
@@ -240,7 +238,6 @@ def executa_ordin(conn, id_ordin, pret_piata=None):
 init_db()
 conn = get_connection()
 
-# --- HEADER & SIDEBAR ---
 st.sidebar.title("TradeFlex v2.0")
 st.sidebar.caption("Sistem Gestiune Portofolii & Analiză")
 meniu = st.sidebar.radio("Navigare Module", [
@@ -252,9 +249,6 @@ meniu = st.sidebar.radio("Navigare Module", [
     "6. Consolă Interogări SQL Live"
 ])
 
-# ==============================================================================
-# 1. DASHBOARD & ANALIZA P&L
-# ==============================================================================
 if meniu == "1. Dashboard & Analiză P&L":
     st.title("Dashboard Financiar & Performanță Portofolii")
 
@@ -270,7 +264,6 @@ if meniu == "1. Dashboard & Analiză P&L":
         p_id = int(portofolii.loc[portofolii["label"] == sel_label, "id_portofoliu"].values[0])
         where_clause = f"WHERE p.id_portofoliu = {p_id}"
 
-    # Calcul metrici
     cash_df = pd.read_sql_query(f"SELECT COALESCE(SUM(sold_cash), 0) AS cash FROM PORTOFOLII p {where_clause}", conn)
     cash_total = float(cash_df["cash"].iloc[0])
 
@@ -319,9 +312,6 @@ if meniu == "1. Dashboard & Analiză P&L":
     else:
         st.info("Nu există poziții active pentru selecția curentă.")
 
-# ==============================================================================
-# 2. TRANZACTIONARE & EXECUTIE ORDINE
-# ==============================================================================
 elif meniu == "2. Tranzacționare & Execuție Ordine":
     st.title("Modul Tranzacționare — Ordine & Execuție Automată")
 
@@ -427,9 +417,6 @@ elif meniu == "2. Tranzacționare & Execuție Ordine":
             ORDER BY t.id_tranzactie DESC
         """, conn), use_container_width=True)
 
-# ==============================================================================
-# 3. PORTOFOLII & UTILIZATORI (CRUD)
-# ==============================================================================
 elif meniu == "3. Portofolii & Utilizatori (CRUD)":
     st.title("Administrare Portofolii și Conturi Investitori")
     tab_p, tab_u = st.tabs(["Gestiune Portofolii", "Gestiune Utilizatori"])
@@ -505,9 +492,6 @@ elif meniu == "3. Portofolii & Utilizatori (CRUD)":
                     except sqlite3.IntegrityError:
                         st.error("Adresa de email există deja!")
 
-# ==============================================================================
-# 4. PIATA, ACTIVE & COTATII
-# ==============================================================================
 elif meniu == "4. Piață, Active & Cotații":
     st.title("Catalog Active Financiare & Serii Temporale Cotații")
 
@@ -566,9 +550,6 @@ elif meniu == "4. Piață, Active & Cotații":
         st.line_chart(cot_df.set_index("Data")[["Deschidere", "Inchidere"]])
         st.dataframe(cot_df, use_container_width=True)
 
-# ==============================================================================
-# 5. DIVIDENDE & PREDICTII IA
-# ==============================================================================
 elif meniu == "5. Dividende & Predicții IA":
     st.title("Distribuire Dividende & Prognoze Inteligență Artificială")
     tab_div, tab_ia = st.tabs(["Dividende & Încasări", "Predicții Modul IA"])
@@ -612,20 +593,78 @@ elif meniu == "5. Dividende & Predicții IA":
             """, conn), use_container_width=True)
 
     with tab_ia:
-        st.subheader("Prognoze Generate de Modulul IA")
-        st.dataframe(pd.read_sql_query("""
-            SELECT pr.id_predictie, a.simbol_ticker AS Activ, p.denumire AS Portofoliu,
-                   pr.clasa_risc AS Risc, pr.orizont_zile AS Orizont_Zile,
-                   pr.pret_estimat AS Pret_Estimat, pr.directie_trend AS Trend, pr.data_generarii
-            FROM PREDICTII_IA pr
-            JOIN ACTIVE a ON pr.id_activ = a.id_activ
-            LEFT JOIN PORTOFOLII p ON pr.id_portofoliu = p.id_portofoliu
-            ORDER BY pr.id_predictie DESC
-        """, conn), use_container_width=True)
+        st.subheader("Generator Prognoze IA (Regresie Liniară & Volatilitate)")
+        col_ia1, col_ia2 = st.columns([1, 2])
 
-# ==============================================================================
-# 6. CONSOLA INTEROGARI SQL LIVE
-# ==============================================================================
+        with col_ia1:
+            acts_ia = pd.read_sql_query("SELECT id_activ, simbol_ticker, denumire_companie FROM ACTIVE", conn)
+            ports_ia = pd.read_sql_query("SELECT id_portofoliu, denumire FROM PORTOFOLII", conn)
+
+            act_map_ia = {f"{r['simbol_ticker']} - {r['denumire_companie']}": r['id_activ'] for _, r in acts_ia.iterrows()}
+            port_map_ia = {r['denumire']: r['id_portofoliu'] for _, r in ports_ia.iterrows()}
+
+            sel_act_ia = st.selectbox("Activ analizat", list(act_map_ia.keys()))
+            sel_port_ia = st.selectbox("Portofoliu țintă", list(port_map_ia.keys()))
+            orizont = st.selectbox("Orizont predicție (zile)", [15, 30, 60], index=1)
+
+            if st.button("Generează și Salvează Predicția IA"):
+                id_a = act_map_ia[sel_act_ia]
+                id_p = port_map_ia[sel_port_ia]
+
+                istoric = pd.read_sql_query(
+                    "SELECT pret_inchidere FROM COTATII_ZILNICE WHERE id_activ = ? ORDER BY data_cotatie ASC",
+                    conn, params=(id_a,)
+                )
+
+                if len(istoric) >= 2:
+                    preturi = istoric["pret_inchidere"].values
+                    p_curent = float(preturi[-1])
+                    panta = (preturi[-1] - preturi[0]) / max(1, len(preturi) - 1)
+                    pret_estimat = round(max(1.0, p_curent + panta * (orizont * 0.25)), 2)
+
+                    randamente = pd.Series(preturi).pct_change().dropna()
+                    volatilitate = float(randamente.std() * 100) if len(randamente) > 0 else 1.5
+
+                    if volatilitate < 1.5:
+                        risc = "SCAZUT"
+                    elif volatilitate <= 3.5:
+                        risc = "MEDIU"
+                    else:
+                        risc = "RIDICAT"
+
+                    var_pct = ((pret_estimat - p_curent) / p_curent) * 100
+                    if var_pct > 2.0:
+                        trend = "BULLISH"
+                    elif var_pct < -2.0:
+                        trend = "BEARISH"
+                    else:
+                        trend = "NEUTRU"
+                else:
+                    p_curent = float(istoric["pret_inchidere"].iloc[0]) if len(istoric) == 1 else 100.0
+                    pret_estimat = round(p_curent * 1.03, 2)
+                    risc = "MEDIU"
+                    trend = "BULLISH"
+
+                conn.execute("""
+                    INSERT INTO PREDICTII_IA (id_activ, id_portofoliu, clasa_risc, orizont_zile, pret_estimat, directie_trend)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (id_a, id_p, risc, orizont, pret_estimat, trend))
+                conn.commit()
+                st.success(f"Predicție generată: {trend} | Preț estimat: ${pret_estimat} | Risc: {risc}")
+                st.rerun()
+
+        with col_ia2:
+            st.markdown("**Istoric Predicții Salvate în Baza de Date (`PREDICTII_IA`)**")
+            st.dataframe(pd.read_sql_query("""
+                SELECT pr.id_predictie, a.simbol_ticker AS Activ, p.denumire AS Portofoliu,
+                       pr.clasa_risc AS Risc, pr.orizont_zile AS Orizont_Zile,
+                       pr.pret_estimat AS Pret_Estimat, pr.directie_trend AS Trend, pr.data_generarii
+                FROM PREDICTII_IA pr
+                JOIN ACTIVE a ON pr.id_activ = a.id_activ
+                LEFT JOIN PORTOFOLII p ON pr.id_portofoliu = p.id_portofoliu
+                ORDER BY pr.id_predictie DESC
+            """, conn), use_container_width=True)
+
 elif meniu == "6. Consolă Interogări SQL Live":
     st.title("Consolă Interogări SQL (Validare Interogări Documentație)")
 
